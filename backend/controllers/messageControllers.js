@@ -48,6 +48,25 @@ const sendMessage = asyncHandler(async (req, res) => {
   const targetChatId =
     typeof chatId === "object" && chatId._id ? chatId._id : chatId;
 
+  if (!targetChatId || !mongoose.Types.ObjectId.isValid(targetChatId)) {
+    res.status(400);
+    throw new Error("Invalid chatId");
+  }
+
+  const targetChat = await Chat.findById(targetChatId);
+  if (!targetChat) {
+    res.status(404);
+    throw new Error("Chat not found");
+  }
+
+  if (
+    targetChat.isGroupChat &&
+    !targetChat.users.some((u) => u.toString() === req.user._id.toString())
+  ) {
+    res.status(403);
+    throw new Error("You are not a member of this group");
+  }
+
   var formattedPoll = undefined;
   if (poll && poll.question && Array.isArray(poll.options)) {
     formattedPoll = {
@@ -92,8 +111,12 @@ const sendMessage = asyncHandler(async (req, res) => {
       path: "chat.users",
       select: "name pic email about",
     });
+    message = await User.populate(message, {
+      path: "chat.groupAdmin",
+      select: "name pic email about",
+    });
 
-    await Chat.findByIdAndUpdate(targetChatId, { latestMessage: message });
+    await Chat.findByIdAndUpdate(targetChatId, { latestMessage: message._id });
 
     res.json(message);
   } catch (error) {

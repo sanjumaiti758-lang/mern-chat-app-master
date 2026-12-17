@@ -38,10 +38,15 @@ import UpdateGroupChatModal from "./miscellaneous/UpdateGroupChatModal";
 import { ChatState } from "../Context/ChatProvider";
 import chatDoodle from "../chat-doodle.svg";
 
+const isLocalHost =
+  typeof window !== "undefined" &&
+  (window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1");
+
 const ENDPOINT =
   process.env.REACT_APP_ENDPOINT ||
   process.env.REACT_APP_API_URL ||
-  "http://localhost:5000";
+  (isLocalHost ? "http://localhost:5000" : "");
 var socket, selectedChatCompare;
 
 const SingleChat = ({ fetchAgain, setFetchAgain }) => {
@@ -80,8 +85,16 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
       preserveAspectRatio: "xMidYMid slice",
     },
   };
-  const { selectedChat, setSelectedChat, user, notification, setNotification, wallpaper } =
-    ChatState();
+  const {
+    selectedChat,
+    setSelectedChat,
+    user,
+    notification,
+    setNotification,
+    wallpaper,
+    chats,
+    setChats,
+  } = ChatState();
 
   const getChatBackgroundStyles = () => {
     const wp = wallpaper || "doodle";
@@ -139,8 +152,9 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
     };
   };
 
-  const fetchMessages = async () => {
-    if (!selectedChat) return;
+  const fetchMessages = async (silent = false) => {
+    const targetChatId = selectedChat?._id || selectedChat;
+    if (!targetChatId || !user?.token) return;
 
     try {
       const config = {
@@ -149,25 +163,43 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
         },
       };
 
-      setLoading(true);
+      if (!silent) setLoading(true);
 
       const { data } = await axios.get(
-        `/api/message/${selectedChat._id}`,
+        `/api/message/${targetChatId}`,
         config
       );
       setMessages(data);
-      setLoading(false);
+      if (!silent) setLoading(false);
 
-      if (socket) socket.emit("join chat", selectedChat._id);
+      if (socket && socketConnected) socket.emit("join chat", targetChatId);
     } catch (error) {
-      toast({
-        title: "Error Occured!",
-        description: "Failed to Load the Messages",
-        status: "error",
-        duration: 5000,
-        isClosable: true,
-        position: "bottom",
-      });
+      if (!silent) {
+        setLoading(false);
+        toast({
+          title: "Error Occured!",
+          description:
+            error.response?.data?.message || "Failed to Load the Messages",
+          status: "error",
+          duration: 5000,
+          isClosable: true,
+          position: "bottom",
+        });
+      }
+    }
+  };
+
+  const syncChatLatestMessage = (newMsg) => {
+    if (!newMsg || !newMsg.chat) return;
+    const msgChatId = newMsg.chat._id || newMsg.chat;
+    if (Array.isArray(chats)) {
+      setChats((prev) =>
+        Array.isArray(prev)
+          ? prev.map((c) =>
+              c._id === msgChatId ? { ...c, latestMessage: newMsg } : c
+            )
+          : prev
+      );
     }
   };
 
@@ -180,7 +212,17 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
       event.preventDefault();
     }
 
-    if (socket) socket.emit("stop typing", selectedChat._id);
+    const targetChatId = selectedChat?._id || selectedChat;
+    if (!targetChatId || !user?.token) return;
+
+    if (socket && socketConnected) socket.emit("stop typing", targetChatId);
+
+    const messageContent = newMessage.trim();
+    const currentReplyObj = replyingTo;
+    const currentReplyTo = replyingTo ? replyingTo._id : null;
+    setNewMessage("");
+    setReplyingTo(null);
+
     try {
       const config = {
         headers: {
@@ -188,27 +230,28 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
           Authorization: `Bearer ${user.token}`,
         },
       };
-      const messageContent = newMessage.trim();
-      const currentReplyTo = replyingTo ? replyingTo._id : null;
-      setNewMessage("");
-      setReplyingTo(null);
 
       const { data } = await axios.post(
         "/api/message",
         {
           content: messageContent,
-          chatId: selectedChat._id || selectedChat,
+          chatId: targetChatId,
           replyTo: currentReplyTo,
         },
         config
       );
-      if (socket) socket.emit("new message", data);
+      if (socket && socketConnected) socket.emit("new message", data);
       setMessages((prev) => [...prev, data]);
+      syncChatLatestMessage(data);
     } catch (error) {
+      setNewMessage(messageContent);
+      setReplyingTo(currentReplyObj);
       toast({
         title: "Error Occured!",
         description:
-          error.response?.data?.message || "Failed to send the Message",
+          error.response?.data?.message ||
+          error.message ||
+          "Failed to send the Message",
         status: "error",
         duration: 5000,
         isClosable: true,
@@ -293,8 +336,9 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
         config
       );
 
-      if (socket) socket.emit("new message", data);
+      if (socket && socketConnected) socket.emit("new message", data);
       setMessages((prev) => [...prev, data]);
+      syncChatLatestMessage(data);
       setMediaLoading(false);
       if (mediaInputRef.current) mediaInputRef.current.value = "";
     } catch (err) {
@@ -376,8 +420,9 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
         config
       );
 
-      if (socket) socket.emit("new message", data);
+      if (socket && socketConnected) socket.emit("new message", data);
       setMessages((prev) => [...prev, data]);
+      syncChatLatestMessage(data);
       setMediaLoading(false);
       if (docInputRef.current) docInputRef.current.value = "";
     } catch (err) {
@@ -467,8 +512,9 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
         config
       );
 
-      if (socket) socket.emit("new message", data);
+      if (socket && socketConnected) socket.emit("new message", data);
       setMessages((prev) => [...prev, data]);
+      syncChatLatestMessage(data);
       setPollLoading(false);
       setPollQuestion("");
       setPollOptions(["", ""]);
@@ -510,7 +556,7 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
         prev.map((m) => (m._id === data._id ? data : m))
       );
 
-      if (socket) socket.emit("poll vote", data);
+      if (socket && socketConnected) socket.emit("poll vote", data);
     } catch (error) {
       toast({
         title: "Error Occured!",
@@ -545,7 +591,7 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
         prev.map((m) => (m._id === data._id ? data : m))
       );
 
-      if (socket) socket.emit("message reaction", data);
+      if (socket && socketConnected) socket.emit("message reaction", data);
     } catch (error) {
       toast({
         title: "Error Occured!",
@@ -573,7 +619,7 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
       };
       await axios.delete(`/api/message/${messageId}`, config);
 
-      if (socket) {
+      if (socket && socketConnected) {
         socket.emit("delete message", {
           messageId,
           chatId: selectedChat._id,
@@ -603,14 +649,18 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
   };
 
   useEffect(() => {
+    if (!ENDPOINT || !user?._id) return;
     socket = io(ENDPOINT);
     socket.emit("setup", user);
     socket.on("connected", () => setSocketConnected(true));
     socket.on("typing", () => setIsTyping(true));
     socket.on("stop typing", () => setIsTyping(false));
 
+    return () => {
+      if (socket) socket.disconnect();
+    };
     // eslint-disable-next-line
-  }, []);
+  }, [user?._id]);
 
   useEffect(() => {
     fetchMessages();
@@ -618,7 +668,22 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
     selectedChatCompare = selectedChat;
     setReplyingTo(null);
     // eslint-disable-next-line
+  }, [selectedChat?._id]);
+
+  // Keep selectedChatCompare fresh when group members/name update
+  useEffect(() => {
+    selectedChatCompare = selectedChat;
   }, [selectedChat]);
+
+  // Fallback real-time sync for serverless environments (e.g., Vercel without WebSockets)
+  useEffect(() => {
+    if (!selectedChat?._id || socketConnected) return;
+    const interval = setInterval(() => {
+      fetchMessages(true);
+    }, 3500);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line
+  }, [selectedChat?._id, socketConnected]);
 
   useEffect(() => {
     const handleMessageReceived = (newMessageRecieved) => {
@@ -631,7 +696,11 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
           setFetchAgain(!fetchAgain);
         }
       } else {
-        setMessages((prev) => [...prev, newMessageRecieved]);
+        setMessages((prev) =>
+          prev.some((m) => m._id === newMessageRecieved._id)
+            ? prev
+            : [...prev, newMessageRecieved]
+        );
       }
     };
 
@@ -651,11 +720,21 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
       setMessages((prev) => prev.filter((m) => m._id !== messageId));
     };
 
+    const handleGroupRemoved = ({ chatId }) => {
+      setChats((prev) =>
+        Array.isArray(prev) ? prev.filter((c) => c._id !== chatId) : prev
+      );
+      if (selectedChatCompare?._id === chatId) {
+        setSelectedChat("");
+      }
+    };
+
     if (socket) {
       socket.on("message recieved", handleMessageReceived);
       socket.on("message reaction updated", handleReactionUpdate);
       socket.on("poll updated", handlePollUpdate);
       socket.on("message deleted", handleMessageDeleted);
+      socket.on("group removed", handleGroupRemoved);
     }
 
     return () => {
@@ -664,6 +743,7 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
         socket.off("message reaction updated", handleReactionUpdate);
         socket.off("poll updated", handlePollUpdate);
         socket.off("message deleted", handleMessageDeleted);
+        socket.off("group removed", handleGroupRemoved);
       }
     };
   });
@@ -671,7 +751,7 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
   const typingHandler = (e) => {
     setNewMessage(e.target.value);
 
-    if (!socketConnected) return;
+    if (!socket || !socketConnected) return;
 
     if (!typing) {
       setTyping(true);
@@ -683,7 +763,7 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
       var timeNow = new Date().getTime();
       var timeDiff = timeNow - lastTypingTime;
       if (timeDiff >= timerLength && typing) {
-        socket.emit("stop typing", selectedChat._id);
+        if (socket) socket.emit("stop typing", selectedChat._id);
         setTyping(false);
       }
     }, timerLength);
@@ -693,42 +773,64 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
     <>
       {selectedChat ? (
         <>
-          <Text
-            fontSize={{ base: "26px", md: "28px" }}
+          <Box
             pb={3}
             px={2}
             w="100%"
             fontFamily="Work sans"
-            fontWeight="600"
             color={isDark ? "#E9EDEF" : "#111B21"}
             d="flex"
-            justifyContent={{ base: "space-between" }}
+            justifyContent="space-between"
             alignItems="center"
+            gap={2}
           >
-            <IconButton
-              d={{ base: "flex", md: "none" }}
-              icon={<ArrowBackIcon />}
-              onClick={() => setSelectedChat("")}
-            />
+            <Box d="flex" alignItems="center" gap={2} overflow="hidden">
+              <IconButton
+                d={{ base: "flex", md: "none" }}
+                icon={<ArrowBackIcon />}
+                onClick={() => setSelectedChat("")}
+              />
+              {!selectedChat.isGroupChat ? (
+                <Text
+                  fontSize={{ base: "22px", md: "26px" }}
+                  fontWeight="600"
+                  isTruncated
+                >
+                  {getSender(user, selectedChat.users)}
+                </Text>
+              ) : (
+                <Box overflow="hidden">
+                  <Text
+                    fontSize={{ base: "20px", md: "24px" }}
+                    fontWeight="700"
+                    isTruncated
+                    lineHeight="1.2"
+                  >
+                    {selectedChat.chatName}
+                  </Text>
+                  <Text
+                    fontSize="xs"
+                    color={isDark ? "#8696A0" : "gray.500"}
+                    isTruncated
+                  >
+                    {selectedChat.users?.length || 0} members
+                  </Text>
+                </Box>
+              )}
+            </Box>
+
             {messages &&
               (!selectedChat.isGroupChat ? (
-                <>
-                  {getSender(user, selectedChat.users)}
-                  <ProfileModal
-                    user={getSenderFull(user, selectedChat.users)}
-                  />
-                </>
+                <ProfileModal user={getSenderFull(user, selectedChat.users)} />
               ) : (
-                <>
-                  {selectedChat.chatName.toUpperCase()}
-                  <UpdateGroupChatModal
-                    fetchMessages={fetchMessages}
-                    fetchAgain={fetchAgain}
-                    setFetchAgain={setFetchAgain}
-                  />
-                </>
+                <UpdateGroupChatModal
+                  fetchMessages={fetchMessages}
+                  fetchAgain={fetchAgain}
+                  setFetchAgain={setFetchAgain}
+                  socket={socket}
+                />
               ))}
-          </Text>
+          </Box>
           <Box
             d="flex"
             flexDir="column"

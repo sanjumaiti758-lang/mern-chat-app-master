@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { getSender } from "../config/ChatLogics";
 import ChatLoading from "./ChatLoading";
 import GroupChatModal from "./miscellaneous/GroupChatModal";
-import { Button, useColorMode } from "@chakra-ui/react";
+import { Button, Flex, Badge, useColorMode } from "@chakra-ui/react";
 import { ChatState } from "../Context/ChatProvider";
 
 const MyChats = ({ fetchAgain }) => {
@@ -19,6 +19,7 @@ const MyChats = ({ fetchAgain }) => {
   const toast = useToast();
 
   const fetchChats = async () => {
+    if (!user?.token) return;
     try {
       const config = {
         headers: {
@@ -28,6 +29,14 @@ const MyChats = ({ fetchAgain }) => {
 
       const { data } = await axios.get("/api/chat", config);
       setChats(data);
+
+      // Keep selectedChat in sync with latest group/chat state
+      if (selectedChat?._id) {
+        const updatedSelected = data.find((c) => c._id === selectedChat._id);
+        if (updatedSelected) {
+          setSelectedChat(updatedSelected);
+        }
+      }
     } catch (error) {
       toast({
         title: "Error Occured!",
@@ -99,67 +108,85 @@ const MyChats = ({ fetchAgain }) => {
       >
         {chats ? (
           <Stack overflowY="scroll" spacing={2}>
-            {chats.map((chat) => (
-              <Box
-                onClick={() => setSelectedChat(chat)}
-                cursor="pointer"
-                bg={
-                  selectedChat === chat
-                    ? isDark
-                      ? "#005C4B"
-                      : "#E2F7CB"
-                    : isDark
-                    ? "#202C33"
-                    : "#FFFFFF"
-                }
-                color={
-                  selectedChat === chat
-                    ? isDark
-                      ? "#FFFFFF"
+            {chats.map((chat) => {
+              const isSelected = selectedChat?._id === chat._id;
+              return (
+                <Box
+                  onClick={() => setSelectedChat(chat)}
+                  cursor="pointer"
+                  bg={
+                    isSelected
+                      ? isDark
+                        ? "#005C4B"
+                        : "#E2F7CB"
+                      : isDark
+                      ? "#202C33"
+                      : "#FFFFFF"
+                  }
+                  color={
+                    isSelected
+                      ? isDark
+                        ? "#FFFFFF"
+                        : "#111B21"
+                      : isDark
+                      ? "#E9EDEF"
                       : "#111B21"
-                    : isDark
-                    ? "#E9EDEF"
-                    : "#111B21"
-                }
-                px={3}
-                py={2.5}
-                borderRadius="lg"
-                borderWidth="1px"
-                borderColor={
-                  selectedChat === chat
-                    ? "#00A884"
-                    : isDark
-                    ? "#2A3942"
-                    : "#E2E8F0"
-                }
-                key={chat._id}
-                transition="all 0.15s ease"
-              >
-                <Text fontWeight="600" fontSize="15px">
-                  {!chat.isGroupChat
-                    ? getSender(loggedUser, chat.users)
-                    : chat.chatName}
-                </Text>
-                {chat.latestMessage && (
-                  <Text
-                    fontSize="xs"
-                    color={
-                      selectedChat === chat
-                        ? isDark
-                          ? "#E2E8F0"
-                          : "#4A5568"
-                        : isDark
-                        ? "#8696A0"
-                        : "gray.500"
-                    }
-                    isTruncated
-                  >
-                    <b>{chat.latestMessage.sender?.name} : </b>
-                    {chat.latestMessage.content}
-                  </Text>
-                )}
-              </Box>
-            ))}
+                  }
+                  px={3}
+                  py={2.5}
+                  borderRadius="lg"
+                  borderWidth="1px"
+                  borderColor={
+                    isSelected
+                      ? "#00A884"
+                      : isDark
+                      ? "#2A3942"
+                      : "#E2E8F0"
+                  }
+                  key={chat._id}
+                  transition="all 0.15s ease"
+                >
+                  <Flex alignItems="center" justifyContent="space-between" gap={2}>
+                    <Text fontWeight="600" fontSize="15px" isTruncated>
+                      {!chat.isGroupChat
+                        ? getSender(loggedUser, chat.users)
+                        : `👥 ${chat.chatName}`}
+                    </Text>
+                    {chat.isGroupChat && (
+                      <Badge
+                        fontSize="10px"
+                        colorScheme="green"
+                        bg={isDark ? "#00A884" : "#E6FFFA"}
+                        color={isDark ? "white" : "#008069"}
+                        borderRadius="full"
+                        px={2}
+                      >
+                        {chat.users?.length || 0}
+                      </Badge>
+                    )}
+                  </Flex>
+                  {chat.latestMessage && (
+                    <Text
+                      fontSize="xs"
+                      color={
+                        isSelected
+                          ? isDark
+                            ? "#E2E8F0"
+                            : "#4A5568"
+                          : isDark
+                          ? "#8696A0"
+                          : "gray.500"
+                      }
+                      isTruncated
+                      mt={0.5}
+                    >
+                      <b>{chat.latestMessage.sender?.name || "User"} : </b>
+                      {chat.latestMessage.content}
+                    </Text>
+                  )}
+                </Box>
+              );
+            })}
           </Stack>
         ) : (
           <ChatLoading />

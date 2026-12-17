@@ -109,15 +109,26 @@ if (!process.env.VERCEL) {
     socket.on("stop typing", (room) => socket.in(room).emit("stop typing"));
 
     socket.on("new message", (newMessageRecieved) => {
-      var chat = newMessageRecieved.chat;
+      var chat = newMessageRecieved && newMessageRecieved.chat;
 
-      if (!chat.users) return console.log("chat.users not defined");
+      if (!chat || !chat.users) return console.log("chat.users not defined");
 
       chat.users.forEach((user) => {
-        if (user._id == newMessageRecieved.sender._id) return;
+        const targetId = user._id ? user._id.toString() : user.toString();
+        const senderId =
+          newMessageRecieved.sender && newMessageRecieved.sender._id
+            ? newMessageRecieved.sender._id.toString()
+            : String(newMessageRecieved.sender || "");
+        if (targetId === senderId) return;
 
-        socket.in(user._id).emit("message recieved", newMessageRecieved);
+        socket.in(targetId).emit("message recieved", newMessageRecieved);
       });
+    });
+
+    socket.on("group removed", (data) => {
+      var chatId = data && data.chatId;
+      if (!chatId) return;
+      socket.in(chatId).emit("group removed", data);
     });
 
     socket.on("message reaction", (updatedMessage) => {
