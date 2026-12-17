@@ -1,4 +1,4 @@
-import { ViewIcon, AddIcon, DeleteIcon } from "@chakra-ui/icons";
+import { ViewIcon, AddIcon, DeleteIcon, CloseIcon } from "@chakra-ui/icons";
 import {
   Modal,
   ModalOverlay,
@@ -19,13 +19,18 @@ import {
   Text,
   Divider,
   HStack,
+  VStack,
+  Avatar,
+  Badge,
+  Flex,
+  Tooltip,
   useColorMode,
 } from "@chakra-ui/react";
 import axios from "axios";
 import { useState } from "react";
 import { ChatState } from "../../Context/ChatProvider";
-import UserBadgeItem from "../userAvatar/UserBadgeItem";
 import UserListItem from "../userAvatar/UserListItem";
+import ProfileModal from "./ProfileModal";
 
 const UpdateGroupChatModal = ({
   fetchMessages,
@@ -59,7 +64,9 @@ const UpdateGroupChatModal = ({
     setSearch("");
     setSearchResult([]);
     onOpen();
-    handleSearch("");
+    if (isGroupAdmin) {
+      handleSearch("");
+    }
   };
 
   const handleSearch = async (query) => {
@@ -72,9 +79,10 @@ const UpdateGroupChatModal = ({
           Authorization: `Bearer ${user.token}`,
         },
       };
-      const url = query && query.trim()
-        ? `/api/user?search=${encodeURIComponent(query.trim())}`
-        : `/api/user`;
+      const url =
+        query && query.trim()
+          ? `/api/user?search=${encodeURIComponent(query.trim())}`
+          : `/api/user`;
       const { data } = await axios.get(url, config);
       setLoading(false);
       // Filter out users already in the group so adding members is clear
@@ -385,6 +393,7 @@ const UpdateGroupChatModal = ({
           borderRadius="16px"
           bg={isDark ? "#202C33" : "#FFFFFF"}
           color={isDark ? "#E9EDEF" : "#111B21"}
+          maxH="90vh"
         >
           <ModalHeader
             fontSize="24px"
@@ -402,30 +411,113 @@ const UpdateGroupChatModal = ({
             color={isDark ? "#8696A0" : "gray.500"}
             mb={2}
           >
-            Group • {selectedChat.users?.length || 0} members
+            Group • {selectedChat.users?.length || 0} members (click any member to view profile)
           </Text>
 
           <ModalCloseButton />
-          <ModalBody d="flex" flexDir="column" alignItems="stretch">
-            {/* Members List */}
-            <Text fontSize="xs" fontWeight="bold" color="#00A884" mb={1}>
+          <ModalBody d="flex" flexDir="column" alignItems="stretch" overflowY="auto">
+            {/* Members List with Clickable Profiles */}
+            <Text fontSize="xs" fontWeight="bold" color="#00A884" mb={2}>
               GROUP MEMBERS
             </Text>
-            <Box w="100%" d="flex" flexWrap="wrap" pb={3}>
-              {selectedChat.users?.map((u) => (
-                <UserBadgeItem
-                  key={u._id}
-                  user={u}
-                  admin={selectedChat.groupAdmin}
-                  showRemove={
-                    isGroupAdmin || String(u._id) === String(user._id)
-                  }
-                  handleFunction={() => handleRemove(u)}
-                />
-              ))}
-            </Box>
+            <VStack
+              spacing={2}
+              align="stretch"
+              maxH="210px"
+              overflowY="auto"
+              pb={2}
+            >
+              {selectedChat.users?.map((u) => {
+                const isMemberAdmin =
+                  adminId && String(adminId) === String(u._id);
+                const isMe = String(u._id) === String(user?._id);
 
-            <Divider borderColor={isDark ? "#2A3942" : "#E2E8F0"} mb={3} />
+                return (
+                  <Flex
+                    key={u._id}
+                    align="center"
+                    justify="space-between"
+                    p={2}
+                    borderRadius="lg"
+                    bg={isDark ? "#111B21" : "#F8FAFC"}
+                    borderWidth="1px"
+                    borderColor={isDark ? "#2A3942" : "#E2E8F0"}
+                  >
+                    <ProfileModal user={u}>
+                      <Flex
+                        align="center"
+                        gap={2.5}
+                        flex={1}
+                        cursor="pointer"
+                        overflow="hidden"
+                      >
+                        <Avatar
+                          size="sm"
+                          name={u.name}
+                          src={u.pic}
+                          border="2px solid #00A884"
+                        />
+                        <Box overflow="hidden">
+                          <Flex align="center" gap={1.5}>
+                            <Text fontWeight="600" fontSize="sm" isTruncated>
+                              {u.name} {isMe && "(You)"}
+                            </Text>
+                            {isMemberAdmin && (
+                              <Badge
+                                fontSize="9px"
+                                colorScheme="green"
+                                bg="#008069"
+                                color="white"
+                                borderRadius="full"
+                                px={1.5}
+                              >
+                                Admin
+                              </Badge>
+                            )}
+                          </Flex>
+                          <Text
+                            fontSize="xs"
+                            color={isDark ? "#8696A0" : "gray.500"}
+                            isTruncated
+                          >
+                            {u.about || u.email || "Tap to view profile"}
+                          </Text>
+                        </Box>
+                      </Flex>
+                    </ProfileModal>
+
+                    <HStack spacing={1} ml={2}>
+                      <ProfileModal user={u}>
+                        <Tooltip label="View Profile" hasArrow>
+                          <IconButton
+                            size="xs"
+                            variant="ghost"
+                            color="#00A884"
+                            icon={<ViewIcon />}
+                            aria-label="View member profile"
+                          />
+                        </Tooltip>
+                      </ProfileModal>
+
+                      {isGroupAdmin && !isMe && (
+                        <Tooltip label="Remove from group" hasArrow>
+                          <IconButton
+                            size="xs"
+                            variant="ghost"
+                            colorScheme="red"
+                            icon={<CloseIcon boxSize={2.5} />}
+                            onClick={() => handleRemove(u)}
+                            aria-label="Remove member"
+                          />
+                        </Tooltip>
+                      )}
+                    </HStack>
+                  </Flex>
+                );
+              })}
+            </VStack>
+
+            <Divider borderColor={isDark ? "#2A3942" : "#E2E8F0"} my={3} />
 
             {/* Rename Group */}
             <FormControl mb={3}>
@@ -459,44 +551,45 @@ const UpdateGroupChatModal = ({
 
             {/* Add Group Member */}
             {isGroupAdmin && (
-              <FormControl mb={2}>
-                <FormLabel fontSize="xs" fontWeight="bold" color="#00A884" mb={1}>
-                  ADD GROUP MEMBER
-                </FormLabel>
-                <Input
-                  placeholder="Search user by name or email to add..."
-                  value={search}
-                  mb={2}
-                  onChange={(e) => handleSearch(e.target.value)}
-                  bg={isDark ? "#2A3942" : "#F8FAFC"}
-                  borderColor={isDark ? "#3E4F5B" : "#CBD5E1"}
-                  focusBorderColor="#00A884"
-                  size="sm"
-                  borderRadius="md"
-                />
-              </FormControl>
-            )}
-
-            <Box maxH="180px" overflowY="auto">
-              {loading ? (
-                <Box d="flex" justifyContent="center" py={3}>
-                  <Spinner size="md" color="#00A884" />
-                </Box>
-              ) : isGroupAdmin && searchResult?.length === 0 ? (
-                <Text fontSize="xs" color="gray.500" textAlign="center" py={2}>
-                  No additional users found to add
-                </Text>
-              ) : (
-                isGroupAdmin &&
-                searchResult?.slice(0, 6).map((u) => (
-                  <UserListItem
-                    key={u._id}
-                    user={u}
-                    handleFunction={() => handleAddUser(u)}
+              <>
+                <FormControl mb={2}>
+                  <FormLabel fontSize="xs" fontWeight="bold" color="#00A884" mb={1}>
+                    ADD GROUP MEMBER
+                  </FormLabel>
+                  <Input
+                    placeholder="Search user by name or email to add..."
+                    value={search}
+                    mb={2}
+                    onChange={(e) => handleSearch(e.target.value)}
+                    bg={isDark ? "#2A3942" : "#F8FAFC"}
+                    borderColor={isDark ? "#3E4F5B" : "#CBD5E1"}
+                    focusBorderColor="#00A884"
+                    size="sm"
+                    borderRadius="md"
                   />
-                ))
-              )}
-            </Box>
+                </FormControl>
+
+                <Box maxH="160px" overflowY="auto">
+                  {loading ? (
+                    <Box d="flex" justifyContent="center" py={3}>
+                      <Spinner size="md" color="#00A884" />
+                    </Box>
+                  ) : searchResult?.length === 0 ? (
+                    <Text fontSize="xs" color="gray.500" textAlign="center" py={2}>
+                      No additional users found to add
+                    </Text>
+                  ) : (
+                    searchResult?.slice(0, 6).map((u) => (
+                      <UserListItem
+                        key={u._id}
+                        user={u}
+                        handleFunction={() => handleAddUser(u)}
+                      />
+                    ))
+                  )}
+                </Box>
+              </>
+            )}
           </ModalBody>
 
           <ModalFooter justifyContent="space-between" pt={3}>

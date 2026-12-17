@@ -1,4 +1,4 @@
-import { ViewIcon, EditIcon, CheckIcon, CloseIcon } from "@chakra-ui/icons";
+import { ViewIcon, EditIcon, CheckIcon, CloseIcon, ChatIcon } from "@chakra-ui/icons";
 import {
   Modal,
   ModalOverlay,
@@ -19,7 +19,7 @@ import {
   Box,
   useColorMode,
 } from "@chakra-ui/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import axios from "axios";
 import { ChatState } from "../../Context/ChatProvider";
 import ThemeModal from "./ThemeModal";
@@ -32,7 +32,14 @@ const ProfileModal = ({ user, children }) => {
     onClose: onThemeClose,
   } = useDisclosure();
 
-  const { user: loggedInUser, setUser, themeMode } = ChatState();
+  const {
+    user: loggedInUser,
+    setUser,
+    themeMode,
+    chats,
+    setChats,
+    setSelectedChat,
+  } = ChatState();
   const { colorMode } = useColorMode();
   const isDark = colorMode === "dark";
 
@@ -40,21 +47,59 @@ const ProfileModal = ({ user, children }) => {
 
   const [uploading, setUploading] = useState(false);
   const [currentPic, setCurrentPic] = useState(user?.pic);
+  const [chatLoading, setChatLoading] = useState(false);
 
   // About state
   const defaultAbout = "Hey there! I am using Talk-a-tive";
-  const [aboutText, setAboutText] = useState(
-    user?.about || loggedInUser?.about || defaultAbout
-  );
+  const [aboutText, setAboutText] = useState(user?.about || defaultAbout);
   const [isEditingAbout, setIsEditingAbout] = useState(false);
-  const [editedAbout, setEditedAbout] = useState(
-    user?.about || loggedInUser?.about || defaultAbout
-  );
+  const [editedAbout, setEditedAbout] = useState(user?.about || defaultAbout);
   const [aboutLoading, setAboutLoading] = useState(false);
 
   const isOwnProfile =
     loggedInUser &&
-    (loggedInUser._id === user?._id || loggedInUser.email === user?.email);
+    (String(loggedInUser._id) === String(user?._id) ||
+      (user?.email && loggedInUser.email === user.email));
+
+  useEffect(() => {
+    setCurrentPic(user?.pic);
+    const nextAbout =
+      (isOwnProfile ? loggedInUser?.about : user?.about) || defaultAbout;
+    setAboutText(nextAbout);
+    setEditedAbout(nextAbout);
+    setIsEditingAbout(false);
+  }, [user, isOwnProfile, loggedInUser?.about]);
+
+  const handleMessageUser = async () => {
+    if (!user?._id || !loggedInUser?.token) return;
+    try {
+      setChatLoading(true);
+      const config = {
+        headers: {
+          "Content-type": "application/json",
+          Authorization: `Bearer ${loggedInUser.token}`,
+        },
+      };
+      const { data } = await axios.post("/api/chat", { userId: user._id }, config);
+      if (Array.isArray(chats) && !chats.find((c) => c._id === data._id)) {
+        setChats([data, ...chats]);
+      }
+      setSelectedChat(data);
+      setChatLoading(false);
+      onClose();
+    } catch (error) {
+      setChatLoading(false);
+      toast({
+        title: "Error opening chat",
+        description:
+          error.response?.data?.message || error.message || "Failed to open chat",
+        status: "error",
+        duration: 4000,
+        isClosable: true,
+        position: "bottom",
+      });
+    }
+  };
 
   const handlePicChange = async (e) => {
     const file = e.target.files[0];
@@ -195,25 +240,39 @@ const ProfileModal = ({ user, children }) => {
   return (
     <>
       {children ? (
-        <span onClick={onOpen}>{children}</span>
+        <span
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpen();
+          }}
+          style={{ cursor: "pointer" }}
+        >
+          {children}
+        </span>
       ) : (
-        <IconButton d={{ base: "flex" }} icon={<ViewIcon />} onClick={onOpen} />
+        <IconButton
+          d={{ base: "flex" }}
+          icon={<ViewIcon />}
+          onClick={onOpen}
+          aria-label="View profile"
+        />
       )}
       <Modal size="lg" onClose={onClose} isOpen={isOpen} isCentered>
         <ModalOverlay />
         <ModalContent
-          minH="480px"
+          minH="460px"
           borderRadius="18px"
           bg={isDark ? "#202C33" : "#FFFFFF"}
           color={isDark ? "#E9EDEF" : "#111B21"}
         >
           <ModalHeader
-            fontSize="32px"
+            fontSize="30px"
             fontFamily="Work sans"
+            fontWeight="bold"
             d="flex"
             justifyContent="center"
           >
-            {user?.name}
+            {user?.name || "User Profile"}
           </ModalHeader>
           <ModalCloseButton />
           <ModalBody
@@ -232,6 +291,7 @@ const ProfileModal = ({ user, children }) => {
                     ? loggedInUser?.pic || currentPic
                     : user?.pic || currentPic
                 }
+                fallbackSrc="https://icon-library.com/images/anonymous-avatar-icon/anonymous-avatar-icon-25.jpg"
                 alt={user?.name}
                 objectFit="cover"
                 border="3px solid #00A884"
@@ -264,14 +324,16 @@ const ProfileModal = ({ user, children }) => {
             </VStack>
 
             {/* Email info */}
-            <Text
-              fontSize={{ base: "17px", md: "19px" }}
-              fontFamily="Work sans"
-              mt={3}
-              color={isDark ? "#A0AEC0" : "gray.600"}
-            >
-              Email: <b>{user?.email}</b>
-            </Text>
+            {user?.email && (
+              <Text
+                fontSize={{ base: "16px", md: "18px" }}
+                fontFamily="Work sans"
+                mt={3}
+                color={isDark ? "#A0AEC0" : "gray.600"}
+              >
+                Email: <b>{user.email}</b>
+              </Text>
+            )}
 
             {/* About / Bio Section */}
             <Box
@@ -385,7 +447,19 @@ const ProfileModal = ({ user, children }) => {
               </Box>
             )}
           </ModalBody>
-          <ModalFooter>
+          <ModalFooter gap={2}>
+            {!isOwnProfile && user?._id && (
+              <Button
+                leftIcon={<ChatIcon />}
+                bg="#00A884"
+                _hover={{ bg: "#008F6F" }}
+                color="white"
+                onClick={handleMessageUser}
+                isLoading={chatLoading}
+              >
+                Message
+              </Button>
+            )}
             <Button onClick={onClose}>Close</Button>
           </ModalFooter>
         </ModalContent>

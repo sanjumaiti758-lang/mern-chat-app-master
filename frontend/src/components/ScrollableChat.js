@@ -4,6 +4,7 @@ import { Tooltip } from "@chakra-ui/tooltip";
 import ScrollableFeed from "react-scrollable-feed";
 import { ChatState } from "../Context/ChatProvider";
 import { useColorMode } from "@chakra-ui/react";
+import ProfileModal from "./miscellaneous/ProfileModal";
 
 const QUICK_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
@@ -62,6 +63,16 @@ const ScrollableChat = ({
               : "User";
           const senderPic =
             m.sender && typeof m.sender === "object" ? m.sender.pic : "";
+
+          // Resolve fullest user profile from selectedChat.users if available
+          const matchedMember = Array.isArray(selectedChat?.users)
+            ? selectedChat.users.find(
+                (u) => String(u?._id) === String(senderId)
+              )
+            : null;
+          const senderProfile =
+            matchedMember ||
+            (m.sender && typeof m.sender === "object" ? m.sender : null);
 
           // Group reactions by emoji
           const reactionGroups = {};
@@ -142,18 +153,35 @@ const ScrollableChat = ({
                   }}
                 >
                   {isLastInCluster ? (
-                    <Tooltip
-                      label={senderName}
-                      placement="bottom-start"
-                      hasArrow
-                    >
-                      <Avatar
-                        size="xs"
-                        cursor="pointer"
-                        name={senderName}
-                        src={senderPic}
-                      />
-                    </Tooltip>
+                    senderProfile ? (
+                      <ProfileModal user={senderProfile}>
+                        <Tooltip
+                          label={`View ${senderName}'s profile`}
+                          placement="bottom-start"
+                          hasArrow
+                        >
+                          <Avatar
+                            size="xs"
+                            cursor="pointer"
+                            name={senderName}
+                            src={senderProfile.pic || senderPic}
+                          />
+                        </Tooltip>
+                      </ProfileModal>
+                    ) : (
+                      <Tooltip
+                        label={senderName}
+                        placement="bottom-start"
+                        hasArrow
+                      >
+                        <Avatar
+                          size="xs"
+                          cursor="pointer"
+                          name={senderName}
+                          src={senderPic}
+                        />
+                      </Tooltip>
+                    )
                   ) : (
                     <div style={{ width: "32px", height: "32px" }} />
                   )}
@@ -342,16 +370,34 @@ const ScrollableChat = ({
                   {!isMyMessage &&
                     selectedChat?.isGroupChat &&
                     isFirstInCluster && (
-                      <div
-                        style={{
-                          fontSize: "12px",
-                          fontWeight: "bold",
-                          color: isDark ? "#25D366" : "#128C7E",
-                          marginBottom: "3px",
-                        }}
-                      >
-                        {senderName}
-                      </div>
+                      senderProfile ? (
+                        <ProfileModal user={senderProfile}>
+                          <div
+                            title={`View ${senderName}'s profile`}
+                            style={{
+                              fontSize: "12px",
+                              fontWeight: "bold",
+                              color: isDark ? "#25D366" : "#128C7E",
+                              marginBottom: "3px",
+                              cursor: "pointer",
+                              textDecoration: "underline",
+                            }}
+                          >
+                            {senderName}
+                          </div>
+                        </ProfileModal>
+                      ) : (
+                        <div
+                          style={{
+                            fontSize: "12px",
+                            fontWeight: "bold",
+                            color: isDark ? "#25D366" : "#128C7E",
+                            marginBottom: "3px",
+                          }}
+                        >
+                          {senderName}
+                        </div>
+                      )
                     )}
 
                   {/* Quoted Reply Preview */}

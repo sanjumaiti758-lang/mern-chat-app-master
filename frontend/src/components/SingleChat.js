@@ -22,6 +22,8 @@ import {
   Checkbox,
   VStack,
   HStack,
+  Avatar,
+  Tooltip,
   useColorMode,
 } from "@chakra-ui/react";
 import { getSender, getSenderFull } from "../config/ChatLogics";
@@ -800,21 +802,35 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
                 </Text>
               ) : (
                 <Box overflow="hidden">
-                  <Text
-                    fontSize={{ base: "20px", md: "24px" }}
-                    fontWeight="700"
-                    isTruncated
-                    lineHeight="1.2"
+                  <UpdateGroupChatModal
+                    fetchMessages={fetchMessages}
+                    fetchAgain={fetchAgain}
+                    setFetchAgain={setFetchAgain}
+                    socket={socket}
                   >
-                    {selectedChat.chatName}
-                  </Text>
-                  <Text
-                    fontSize="xs"
-                    color={isDark ? "#8696A0" : "gray.500"}
-                    isTruncated
-                  >
-                    {selectedChat.users?.length || 0} members
-                  </Text>
+                    <Box cursor="pointer">
+                      <Text
+                        fontSize={{ base: "20px", md: "24px" }}
+                        fontWeight="700"
+                        isTruncated
+                        lineHeight="1.2"
+                        _hover={{ color: "#00A884" }}
+                      >
+                        {selectedChat.chatName}
+                      </Text>
+                      <Text
+                        fontSize="xs"
+                        color={isDark ? "#8696A0" : "gray.500"}
+                        isTruncated
+                      >
+                        {(selectedChat.users || [])
+                          .map((u) =>
+                            String(u._id) === String(user?._id) ? "You" : u.name
+                          )
+                          .join(", ")}
+                      </Text>
+                    </Box>
+                  </UpdateGroupChatModal>
                 </Box>
               )}
             </Box>
@@ -823,12 +839,34 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
               (!selectedChat.isGroupChat ? (
                 <ProfileModal user={getSenderFull(user, selectedChat.users)} />
               ) : (
-                <UpdateGroupChatModal
-                  fetchMessages={fetchMessages}
-                  fetchAgain={fetchAgain}
-                  setFetchAgain={setFetchAgain}
-                  socket={socket}
-                />
+                <HStack spacing={2} flexShrink={0}>
+                  <HStack spacing={-1.5} d={{ base: "none", lg: "flex" }}>
+                    {(selectedChat.users || []).slice(0, 4).map((member) => (
+                      <ProfileModal key={member._id} user={member}>
+                        <Tooltip
+                          label={`View ${member.name}'s profile`}
+                          hasArrow
+                        >
+                          <Avatar
+                            size="xs"
+                            name={member.name}
+                            src={member.pic}
+                            cursor="pointer"
+                            border="2px solid #00A884"
+                            _hover={{ transform: "scale(1.15)", zIndex: 2 }}
+                            transition="transform 0.15s ease"
+                          />
+                        </Tooltip>
+                      </ProfileModal>
+                    ))}
+                  </HStack>
+                  <UpdateGroupChatModal
+                    fetchMessages={fetchMessages}
+                    fetchAgain={fetchAgain}
+                    setFetchAgain={setFetchAgain}
+                    socket={socket}
+                  />
+                </HStack>
               ))}
           </Box>
           <Box

@@ -2,7 +2,7 @@ import { AddIcon } from "@chakra-ui/icons";
 import { Box, Stack, Text } from "@chakra-ui/layout";
 import { useToast } from "@chakra-ui/toast";
 import axios from "axios";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getSender } from "../config/ChatLogics";
 import ChatLoading from "./ChatLoading";
 import GroupChatModal from "./miscellaneous/GroupChatModal";
@@ -15,10 +15,12 @@ const MyChats = ({ fetchAgain }) => {
   const { selectedChat, setSelectedChat, user, chats, setChats } = ChatState();
   const { colorMode } = useColorMode();
   const isDark = colorMode === "dark";
+  const selectedChatRef = useRef(selectedChat);
+  selectedChatRef.current = selectedChat;
 
   const toast = useToast();
 
-  const fetchChats = async () => {
+  const fetchChats = async (silent = false) => {
     if (!user?.token) return;
     try {
       const config = {
@@ -31,21 +33,29 @@ const MyChats = ({ fetchAgain }) => {
       setChats(data);
 
       // Keep selectedChat in sync with latest group/chat state
-      if (selectedChat?._id) {
-        const updatedSelected = data.find((c) => c._id === selectedChat._id);
-        if (updatedSelected) {
+      const currentSelected = selectedChatRef.current;
+      if (currentSelected?._id) {
+        const updatedSelected = data.find(
+          (c) => c._id === currentSelected._id
+        );
+        if (
+          updatedSelected &&
+          JSON.stringify(updatedSelected) !== JSON.stringify(currentSelected)
+        ) {
           setSelectedChat(updatedSelected);
         }
       }
     } catch (error) {
-      toast({
-        title: "Error Occured!",
-        description: "Failed to Load the chats",
-        status: "error",
-        duration: 5000,
-        isClosable: true,
-        position: "bottom-left",
-      });
+      if (!silent) {
+        toast({
+          title: "Error Occured!",
+          description: "Failed to Load the chats",
+          status: "error",
+          duration: 5000,
+          isClosable: true,
+          position: "bottom-left",
+        });
+      }
     }
   };
 
@@ -54,6 +64,15 @@ const MyChats = ({ fetchAgain }) => {
     fetchChats();
     // eslint-disable-next-line
   }, [fetchAgain]);
+
+  useEffect(() => {
+    if (!user?.token) return;
+    const interval = setInterval(() => {
+      fetchChats(true);
+    }, 8000);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line
+  }, [user?.token]);
 
   return (
     <Box
