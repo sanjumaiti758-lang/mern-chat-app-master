@@ -26,12 +26,12 @@ import {
 } from "@chakra-ui/icons";
 import { Avatar } from "@chakra-ui/avatar";
 import { useHistory } from "react-router-dom";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { useToast } from "@chakra-ui/toast";
 import ChatLoading from "../ChatLoading";
 import { Spinner } from "@chakra-ui/spinner";
-import { IconButton, useColorMode } from "@chakra-ui/react";
+import { Badge, Flex, IconButton, useColorMode } from "@chakra-ui/react";
 import ProfileModal from "./ProfileModal";
 import ThemeModal from "./ThemeModal";
 import NotificationBadge from "react-notification-badge";
@@ -47,6 +47,7 @@ function SideDrawer() {
   const [loadingChat, setLoadingChat] = useState(false);
 
   const {
+    selectedChat,
     setSelectedChat,
     user,
     notification,
@@ -67,6 +68,138 @@ function SideDrawer() {
   const history = useHistory();
   const { colorMode } = useColorMode();
   const isDark = colorMode === "dark";
+
+  const selectedChatRef = useRef(selectedChat);
+  selectedChatRef.current = selectedChat;
+  const seenNotifIdsRef = useRef(new Set());
+  const initialSyncDoneRef = useRef(false);
+
+  // Sync page title with unread count
+  useEffect(() => {
+    document.title =
+      notification.length > 0
+        ? `(${notification.length}) Talk-A-Tive`
+        : "Talk-A-Tive";
+  }, [notification.length]);
+
+  // Poll unread notifications for both direct chats (other accounts) and group chats
+  useEffect(() => {
+    if (!user?.token) return;
+
+    let cancelled = false;
+
+    const fetchUnread = async () => {
+      try {
+        const config = {
+          headers: {
+            Authorization: `Bearer ${user.token}`,
+          },
+        };
+        const { data } = await axios.get("/api/message/unread", config);
+        if (cancelled || !Array.isArray(data)) return;
+
+        const openChatId = selectedChatRef.current?._id;
+        const filtered = data.filter((m) => {
+          const msgChatId = m.chat?._id || m.chat;
+          return !openChatId || String(msgChatId) !== String(openChatId);
+        });
+
+        setNotification(filtered);
+
+        if (!initialSyncDoneRef.current) {
+          filtered.forEach((m) => seenNotifIdsRef.current.add(m._id));
+          initialSyncDoneRef.current = true;
+        } else {
+          const brandNew = filtered.filter(
+            (m) => !seenNotifIdsRef.current.has(m._id)
+          );
+          brandNew.forEach((m) => {
+            seenNotifIdsRef.current.add(m._id);
+            const isGroup = m.chat?.isGroupChat;
+            const senderName = m.sender?.name || "Someone";
+            const title = isGroup
+              ? `New Message in ${m.chat.chatName}`
+              : `New Message from ${senderName}`;
+            const description = isGroup
+              ? `${senderName}: ${m.content || "Sent an attachment"}`
+              : m.content || "Sent an attachment";
+
+            toast({
+              title,
+              description,
+              status: "info",
+              duration: 4500,
+              isClosable: true,
+              position: "top-right",
+            });
+
+            if (
+              typeof window !== "undefined" &&
+              "Notification" in window &&
+              window.Notification.permission === "granted" &&
+              document.hidden
+            ) {
+              new window.Notification(title, { body: description });
+            }
+          });
+        }
+      } catch (err) {
+        // Ignore silent polling errors
+      }
+    };
+
+    fetchUnread();
+    const interval = setInterval(fetchUnread, 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+    // eslint-disable-next-line
+  }, [user?.token]);
+
+  const handleOpenNotification = async (notif) => {
+    const chatObj = notif.chat;
+    const chatId = chatObj?._id || chatObj;
+    setSelectedChat(chatObj);
+    setNotification((prev) =>
+      prev.filter((n) => String(n.chat?._id || n.chat) !== String(chatId))
+    );
+
+    if (user?.token && chatId) {
+      try {
+        await axios.put(
+          `/api/message/read/${chatId}`,
+          {},
+          {
+            headers: { Authorization: `Bearer ${user.token}` },
+          }
+        );
+      } catch (err) {
+        // Ignore read receipt sync error
+      }
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    const chatIds = Array.from(
+      new Set(notification.map((n) => String(n.chat?._id || n.chat)))
+    );
+    setNotification([]);
+    if (!user?.token) return;
+    try {
+      await Promise.all(
+        chatIds.map((id) =>
+          axios.put(
+            `/api/message/read/${id}`,
+            {},
+            { headers: { Authorization: `Bearer ${user.token}` } }
+          )
+        )
+      );
+    } catch (err) {
+      // Ignore
+    }
+  };
 
   const logoutHandler = () => {
     localStorage.removeItem("userInfo");
@@ -99,6 +232,7 @@ function SideDrawer() {
       setLoading(false);
       setSearchResult(data);
     } catch (error) {
+      setLoading(false);
       toast({
         title: "Error Occured!",
         description: "Failed to Load the Search Results",
@@ -126,6 +260,7 @@ function SideDrawer() {
       setLoadingChat(false);
       onClose();
     } catch (error) {
+      setLoadingChat(false);
       toast({
         title: "Error fetching the chat",
         description: error.message,
@@ -195,7 +330,20 @@ function SideDrawer() {
 
           {/* Notifications Menu */}
           <Menu>
-            <MenuButton p={1} position="relative">
+            <MenuButton
+              p={1}
+              position="relative"
+              onClick={() => {
+                if (
+                  typeof window !== "undefined" &&
+                  "Notification" in window &&
+                  window.Notification.permission === "default"
+                ) {
+                  window.Notification.requestPermission();
+                }
+              }}
+              aria-label="Notifications"
+            >
               <NotificationBadge
                 count={notification.length}
                 effect={Effect.SCALE}
@@ -203,26 +351,95 @@ function SideDrawer() {
               <BellIcon fontSize="2xl" m={1} />
             </MenuButton>
             <MenuList
-              pl={2}
+              p={2}
+              minW="280px"
+              maxW="340px"
+              maxH="360px"
+              overflowY="auto"
               bg={isDark ? "#202C33" : "white"}
               color={isDark ? "#E9EDEF" : "black"}
               borderColor={isDark ? "#2A3942" : "#E2E8F0"}
+              boxShadow="0 6px 24px rgba(0,0,0,0.25)"
+              zIndex={50}
             >
-              {!notification.length && "No New Messages"}
-              {notification.map((notif) => (
-                <MenuItem
-                  key={notif._id}
-                  _hover={{ bg: isDark ? "#2A3942" : "#F0F2F5" }}
-                  onClick={() => {
-                    setSelectedChat(notif.chat);
-                    setNotification(notification.filter((n) => n !== notif));
-                  }}
-                >
-                  {notif.chat.isGroupChat
-                    ? `New Message in ${notif.chat.chatName}`
-                    : `New Message from ${getSender(user, notif.chat.users)}`}
-                </MenuItem>
-              ))}
+              <Flex
+                px={2}
+                py={1}
+                justify="space-between"
+                align="center"
+                mb={1}
+              >
+                <Text fontSize="xs" fontWeight="bold" color="#00A884">
+                  NOTIFICATIONS ({notification.length})
+                </Text>
+                {notification.length > 0 && (
+                  <Button
+                    size="xs"
+                    variant="link"
+                    color="#00A884"
+                    onClick={handleMarkAllRead}
+                  >
+                    Mark all read
+                  </Button>
+                )}
+              </Flex>
+              <MenuDivider borderColor={isDark ? "#2A3942" : "#E2E8F0"} />
+              {!notification.length ? (
+                <Text fontSize="sm" color="gray.500" textAlign="center" py={3}>
+                  No New Messages
+                </Text>
+              ) : (
+                notification.map((notif) => {
+                  const isGroup = notif.chat?.isGroupChat;
+                  const titleText = isGroup
+                    ? `👥 ${notif.chat?.chatName || "Group"}`
+                    : notif.sender?.name || getSender(user, notif.chat?.users);
+
+                  return (
+                    <MenuItem
+                      key={notif._id}
+                      borderRadius="md"
+                      _hover={{ bg: isDark ? "#2A3942" : "#F0F2F5" }}
+                      onClick={() => handleOpenNotification(notif)}
+                      py={2}
+                    >
+                      <Flex align="center" gap={2.5} w="100%" overflow="hidden">
+                        <Avatar
+                          size="xs"
+                          name={notif.sender?.name}
+                          src={notif.sender?.pic}
+                        />
+                        <Box overflow="hidden" flex={1}>
+                          <Flex align="center" justify="space-between" gap={1}>
+                            <Text fontSize="xs" fontWeight="bold" isTruncated>
+                              {titleText}
+                            </Text>
+                            {isGroup && (
+                              <Badge
+                                fontSize="9px"
+                                colorScheme="green"
+                                variant="subtle"
+                              >
+                                Group
+                              </Badge>
+                            )}
+                          </Flex>
+                          <Text
+                            fontSize="xs"
+                            color={isDark ? "#8696A0" : "gray.600"}
+                            isTruncated
+                          >
+                            {isGroup && notif.sender?.name
+                              ? `${notif.sender.name}: `
+                              : ""}
+                            {notif.content || "Sent an attachment"}
+                          </Text>
+                        </Box>
+                      </Flex>
+                    </MenuItem>
+                  );
+                })
+              )}
             </MenuList>
           </Menu>
 

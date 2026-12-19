@@ -12,7 +12,15 @@ import { ChatState } from "../Context/ChatProvider";
 const MyChats = ({ fetchAgain }) => {
   const [loggedUser, setLoggedUser] = useState();
 
-  const { selectedChat, setSelectedChat, user, chats, setChats } = ChatState();
+  const {
+    selectedChat,
+    setSelectedChat,
+    user,
+    chats,
+    setChats,
+    notification,
+    setNotification,
+  } = ChatState();
   const { colorMode } = useColorMode();
   const isDark = colorMode === "dark";
   const selectedChatRef = useRef(selectedChat);
@@ -63,7 +71,7 @@ const MyChats = ({ fetchAgain }) => {
     setLoggedUser(JSON.parse(localStorage.getItem("userInfo")));
     fetchChats();
     // eslint-disable-next-line
-  }, [fetchAgain]);
+  }, [fetchAgain, notification.length]);
 
   useEffect(() => {
     if (!user?.token) return;
@@ -129,9 +137,24 @@ const MyChats = ({ fetchAgain }) => {
           <Stack overflowY="scroll" spacing={2}>
             {chats.map((chat) => {
               const isSelected = selectedChat?._id === chat._id;
+              const unreadCount = Array.isArray(notification)
+                ? notification.filter(
+                    (n) => String(n.chat?._id || n.chat) === String(chat._id)
+                  ).length
+                : 0;
               return (
                 <Box
-                  onClick={() => setSelectedChat(chat)}
+                  onClick={() => {
+                    setSelectedChat(chat);
+                    if (unreadCount > 0) {
+                      setNotification((prev) =>
+                        prev.filter(
+                          (n) =>
+                            String(n.chat?._id || n.chat) !== String(chat._id)
+                        )
+                      );
+                    }
+                  }}
                   cursor="pointer"
                   bg={
                     isSelected
@@ -158,6 +181,8 @@ const MyChats = ({ fetchAgain }) => {
                   borderColor={
                     isSelected
                       ? "#00A884"
+                      : unreadCount > 0
+                      ? "#25D366"
                       : isDark
                       ? "#2A3942"
                       : "#E2E8F0"
@@ -166,29 +191,49 @@ const MyChats = ({ fetchAgain }) => {
                   transition="all 0.15s ease"
                 >
                   <Flex alignItems="center" justifyContent="space-between" gap={2}>
-                    <Text fontWeight="600" fontSize="15px" isTruncated>
+                    <Text fontWeight={unreadCount > 0 ? "700" : "600"} fontSize="15px" isTruncated>
                       {!chat.isGroupChat
                         ? getSender(loggedUser, chat.users)
                         : `👥 ${chat.chatName}`}
                     </Text>
-                    {chat.isGroupChat && (
-                      <Badge
-                        fontSize="10px"
-                        colorScheme="green"
-                        bg={isDark ? "#00A884" : "#E6FFFA"}
-                        color={isDark ? "white" : "#008069"}
-                        borderRadius="full"
-                        px={2}
-                      >
-                        {chat.users?.length || 0}
-                      </Badge>
-                    )}
+                    <Flex alignItems="center" gap={1.5} flexShrink={0}>
+                      {unreadCount > 0 && (
+                        <Badge
+                          fontSize="10px"
+                          bg="#25D366"
+                          color="white"
+                          borderRadius="full"
+                          px={2}
+                          py={0.5}
+                          fontWeight="bold"
+                        >
+                          {unreadCount}
+                        </Badge>
+                      )}
+                      {chat.isGroupChat && (
+                        <Badge
+                          fontSize="10px"
+                          colorScheme="green"
+                          bg={isDark ? "#00A884" : "#E6FFFA"}
+                          color={isDark ? "white" : "#008069"}
+                          borderRadius="full"
+                          px={2}
+                        >
+                          {chat.users?.length || 0}
+                        </Badge>
+                      )}
+                    </Flex>
                   </Flex>
                   {chat.latestMessage && (
                     <Text
                       fontSize="xs"
+                      fontWeight={unreadCount > 0 ? "600" : "normal"}
                       color={
-                        isSelected
+                        unreadCount > 0
+                          ? isDark
+                            ? "#25D366"
+                            : "#008069"
+                          : isSelected
                           ? isDark
                             ? "#E2E8F0"
                             : "#4A5568"

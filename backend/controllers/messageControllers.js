@@ -9,7 +9,19 @@ const Chat = require("../models/chatModel");
 //@access          Protected
 const allMessages = asyncHandler(async (req, res) => {
   try {
-    const messages = await Message.find({ chat: req.params.chatId })
+    const { chatId } = req.params;
+    if (!chatId || !mongoose.Types.ObjectId.isValid(chatId)) {
+      res.status(400);
+      throw new Error("Invalid chatId");
+    }
+
+    // Mark messages in this chat as read by current user
+    await Message.updateMany(
+      { chat: chatId, readBy: { $ne: req.user._id } },
+      { $addToSet: { readBy: req.user._id } }
+    );
+
+    const messages = await Message.find({ chat: chatId })
       .populate("sender", "name pic email about")
       .populate("chat")
       .populate("reactions.user", "name pic")
@@ -88,6 +100,7 @@ const sendMessage = asyncHandler(async (req, res) => {
     sender: req.user._id,
     content: content || (formattedPoll ? `📊 Poll: ${formattedPoll.question}` : ""),
     chat: targetChatId,
+    readBy: [req.user._id],
     replyTo: replyTo || null,
     mediaUrl: mediaUrl || "",
     mediaType: mediaType || "",
@@ -291,10 +304,68 @@ const toggleReaction = asyncHandler(async (req, res) => {
   res.json(updatedMessage);
 });
 
+//@description     Get unread notifications across direct and group chats
+//@route           GET /api/message/unread
+//@access          Protected
+const getUnreadNotifications = asyncHandler(async (req, res) => {
+  const userChats = await Chat.find({
+    users: { $elemMatch: { $eq: req.user._id } },
+  }).select("_id");
+
+  const chatIds = userChats.map((c) => c._id);
+  if (chatIds.length === 0) {
+    return res.json([]);
+  }
+
+  const recentWindow = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+  let unreadMessages = await Message.find({
+    chat: { $in: chatIds },
+    sender: { $ne: req.user._id },
+    readBy: { $ne: req.user._id },
+    createdAt: { $gte: recentWindow },
+  })
+    .sort({ createdAt: -1 })
+    .limit(50)
+    .populate("sender", "name pic email about")
+    .populate("chat");
+
+  unreadMessages = await User.populate(unreadMessages, {
+    path: "chat.users",
+    select: "name pic email about",
+  });
+  unreadMessages = await User.populate(unreadMessages, {
+    path: "chat.groupAdmin",
+    select: "name pic email about",
+  });
+
+  res.json(unreadMessages);
+});
+
+//@description     Mark all messages in a chat as read
+//@route           PUT /api/message/read/:chatId
+//@access          Protected
+const markChatAsRead = asyncHandler(async (req, res) => {
+  const { chatId } = req.params;
+  if (!chatId || !mongoose.Types.ObjectId.isValid(chatId)) {
+    res.status(400);
+    throw new Error("Invalid chatId");
+  }
+
+  await Message.updateMany(
+    { chat: chatId, readBy: { $ne: req.user._id } },
+    { $addToSet: { readBy: req.user._id } }
+  );
+
+  res.json({ message: "Marked as read", chatId });
+});
+
 module.exports = {
   allMessages,
   sendMessage,
   deleteMessage,
   votePoll,
   toggleReaction,
+  getUnreadNotifications,
+  markChatAsRead,
 };

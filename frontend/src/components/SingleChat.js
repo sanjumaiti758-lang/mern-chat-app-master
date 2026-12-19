@@ -174,6 +174,15 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
       setMessages(data);
       if (!silent) setLoading(false);
 
+      // Clear any notifications for this opened chat
+      setNotification((prev) =>
+        Array.isArray(prev)
+          ? prev.filter(
+              (n) => String(n.chat?._id || n.chat) !== String(targetChatId)
+            )
+          : prev
+      );
+
       if (socket && socketConnected) socket.emit("join chat", targetChatId);
     } catch (error) {
       if (!silent) {
@@ -696,6 +705,20 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
         if (!notification.some((n) => n._id === newMessageRecieved._id)) {
           setNotification([newMessageRecieved, ...notification]);
           setFetchAgain(!fetchAgain);
+          const isGroup = newMessageRecieved.chat?.isGroupChat;
+          const senderName = newMessageRecieved.sender?.name || "Someone";
+          toast({
+            title: isGroup
+              ? `New Message in ${newMessageRecieved.chat.chatName}`
+              : `New Message from ${senderName}`,
+            description: isGroup
+              ? `${senderName}: ${newMessageRecieved.content || "Sent an attachment"}`
+              : newMessageRecieved.content || "Sent an attachment",
+            status: "info",
+            duration: 4500,
+            isClosable: true,
+            position: "top-right",
+          });
         }
       } else {
         setMessages((prev) =>
