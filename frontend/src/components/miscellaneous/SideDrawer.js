@@ -55,6 +55,8 @@ function SideDrawer() {
     chats,
     setChats,
     themeMode,
+    markChatRead,
+    recentlyReadRef,
   } = ChatState();
 
   const toast = useToast();
@@ -99,32 +101,35 @@ function SideDrawer() {
         if (cancelled || !Array.isArray(data)) return;
 
         const openChatId = selectedChatRef.current?._id;
+        const now = Date.now();
         const filtered = data.filter((m) => {
-          const msgChatId = m.chat?._id || m.chat;
-          return !openChatId || String(msgChatId) !== String(openChatId);
+          const msgChatId = String(m.chat?._id || m.chat);
+          if (openChatId && msgChatId === String(openChatId)) {
+            return false;
+          }
+          const readAt = recentlyReadRef?.current?.[msgChatId];
+          if (readAt && now - readAt < 8000) {
+            return false;
+          }
+          return true;
         });
 
         setNotification(filtered);
 
-        if (!initialSyncDoneRef.current) {
-          filtered.forEach((m) => seenNotifIdsRef.current.add(m._id));
-          initialSyncDoneRef.current = true;
-        } else {
-          const brandNew = filtered.filter(
-            (m) => !seenNotifIdsRef.current.has(m._id)
-          );
-          brandNew.forEach((m) => {
-            seenNotifIdsRef.current.add(m._id);
-            const isGroup = m.chat?.isGroupChat;
-            const senderName = m.sender?.name || "Someone";
-            const title = isGroup
-              ? `New Message in ${m.chat.chatName}`
-              : `New Message from ${senderName}`;
-            const description = isGroup
-              ? `${senderName}: ${m.content || "Sent an attachment"}`
-              : m.content || "Sent an attachment";
+        const triggerToastForMessage = (m) => {
+          const msgChatId = String(m.chat?._id || m.chat);
+          const isGroup = m.chat?.isGroupChat;
+          const senderName = m.sender?.name || "Someone";
+          const title = isGroup
+            ? `New Message in ${m.chat.chatName}`
+            : `New Message from ${senderName}`;
+          const description = isGroup
+            ? `${senderName}: ${m.content || "Sent an attachment"}`
+            : m.content || "Sent an attachment";
+          const toastId = `chat-notif-${msgChatId}`;
 
-            toast({
+          if (toast.isActive(toastId)) {
+            toast.update(toastId, {
               title,
               description,
               status: "info",
@@ -132,15 +137,46 @@ function SideDrawer() {
               isClosable: true,
               position: "top-right",
             });
+          } else {
+            toast({
+              id: toastId,
+              title,
+              description,
+              status: "info",
+              duration: 4500,
+              isClosable: true,
+              position: "top-right",
+            });
+          }
 
-            if (
-              typeof window !== "undefined" &&
-              "Notification" in window &&
-              window.Notification.permission === "granted" &&
-              document.hidden
-            ) {
-              new window.Notification(title, { body: description });
+          if (
+            typeof window !== "undefined" &&
+            "Notification" in window &&
+            window.Notification.permission === "granted" &&
+            document.hidden
+          ) {
+            new window.Notification(title, { body: description });
+          }
+        };
+
+        if (!initialSyncDoneRef.current) {
+          initialSyncDoneRef.current = true;
+          const shownChats = new Set();
+          filtered.forEach((m) => {
+            seenNotifIdsRef.current.add(m._id);
+            const cId = String(m.chat?._id || m.chat);
+            if (!shownChats.has(cId) && shownChats.size < 3) {
+              shownChats.add(cId);
+              triggerToastForMessage(m);
             }
+          });
+        } else {
+          const brandNew = filtered.filter(
+            (m) => !seenNotifIdsRef.current.has(m._id)
+          );
+          brandNew.forEach((m) => {
+            seenNotifIdsRef.current.add(m._id);
+            triggerToastForMessage(m);
           });
         }
       } catch (err) {
@@ -161,22 +197,9 @@ function SideDrawer() {
     const chatObj = notif.chat;
     const chatId = chatObj?._id || chatObj;
     setSelectedChat(chatObj);
-    setNotification((prev) =>
-      prev.filter((n) => String(n.chat?._id || n.chat) !== String(chatId))
-    );
-
-    if (user?.token && chatId) {
-      try {
-        await axios.put(
-          `/api/message/read/${chatId}`,
-          {},
-          {
-            headers: { Authorization: `Bearer ${user.token}` },
-          }
-        );
-      } catch (err) {
-        // Ignore read receipt sync error
-      }
+    if (chatId) {
+      toast.close(`chat-notif-${String(chatId)}`);
+      await markChatRead(chatId, user?.token);
     }
   };
 
@@ -184,6 +207,12 @@ function SideDrawer() {
     const chatIds = Array.from(
       new Set(notification.map((n) => String(n.chat?._id || n.chat)))
     );
+    chatIds.forEach((id) => {
+      toast.close(`chat-notif-${id}`);
+      if (recentlyReadRef?.current) {
+        recentlyReadRef.current[id] = Date.now();
+      }
+    });
     setNotification([]);
     if (!user?.token) return;
     try {

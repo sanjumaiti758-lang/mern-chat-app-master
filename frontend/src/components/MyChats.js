@@ -19,7 +19,7 @@ const MyChats = ({ fetchAgain }) => {
     chats,
     setChats,
     notification,
-    setNotification,
+    markChatRead,
   } = ChatState();
   const { colorMode } = useColorMode();
   const isDark = colorMode === "dark";
@@ -146,14 +146,8 @@ const MyChats = ({ fetchAgain }) => {
                 <Box
                   onClick={() => {
                     setSelectedChat(chat);
-                    if (unreadCount > 0) {
-                      setNotification((prev) =>
-                        prev.filter(
-                          (n) =>
-                            String(n.chat?._id || n.chat) !== String(chat._id)
-                        )
-                      );
-                    }
+                    toast.close(`chat-notif-${String(chat._id)}`);
+                    markChatRead(chat._id, user?.token);
                   }}
                   cursor="pointer"
                   bg={

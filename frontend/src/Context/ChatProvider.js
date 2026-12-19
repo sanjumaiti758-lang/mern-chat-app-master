@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useHistory } from "react-router-dom";
 import { useColorMode } from "@chakra-ui/react";
+import axios from "axios";
 
 const ChatContext = createContext();
 
@@ -16,8 +17,34 @@ const ChatProvider = ({ children }) => {
     localStorage.getItem("chat_wallpaper") || "doodle"
   );
 
+  const recentlyReadRef = useRef({});
   const history = useHistory();
   const { setColorMode } = useColorMode();
+
+  const markChatRead = async (chatId, tokenOverride) => {
+    if (!chatId) return;
+    const idStr = String(chatId);
+    recentlyReadRef.current[idStr] = Date.now();
+
+    setNotification((prev) =>
+      Array.isArray(prev)
+        ? prev.filter((n) => String(n.chat?._id || n.chat) !== idStr)
+        : []
+    );
+
+    const authToken = tokenOverride || user?.token;
+    if (authToken) {
+      try {
+        await axios.put(
+          `/api/message/read/${idStr}`,
+          {},
+          { headers: { Authorization: `Bearer ${authToken}` } }
+        );
+      } catch (err) {
+        // Ignore silent read-sync errors
+      }
+    }
+  };
 
   // Handle Theme Switching (Light, Dark, System default)
   const changeThemeMode = (mode) => {
@@ -84,6 +111,8 @@ const ChatProvider = ({ children }) => {
         changeThemeMode,
         wallpaper,
         changeWallpaper,
+        markChatRead,
+        recentlyReadRef,
       }}
     >
       {children}

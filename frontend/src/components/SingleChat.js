@@ -96,6 +96,8 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
     wallpaper,
     chats,
     setChats,
+    markChatRead,
+    recentlyReadRef,
   } = ChatState();
 
   const getChatBackgroundStyles = () => {
@@ -174,12 +176,15 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
       setMessages(data);
       if (!silent) setLoading(false);
 
-      // Clear any notifications for this opened chat
+      // Clear any notifications for this opened chat & mark read
+      const idStr = String(targetChatId);
+      if (recentlyReadRef?.current) {
+        recentlyReadRef.current[idStr] = Date.now();
+      }
+      toast.close(`chat-notif-${idStr}`);
       setNotification((prev) =>
         Array.isArray(prev)
-          ? prev.filter(
-              (n) => String(n.chat?._id || n.chat) !== String(targetChatId)
-            )
+          ? prev.filter((n) => String(n.chat?._id || n.chat) !== idStr)
           : prev
       );
 
@@ -698,27 +703,43 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
 
   useEffect(() => {
     const handleMessageReceived = (newMessageRecieved) => {
+      const msgChatId = String(newMessageRecieved.chat?._id || newMessageRecieved.chat);
       if (
         !selectedChatCompare ||
-        selectedChatCompare._id !== newMessageRecieved.chat._id
+        String(selectedChatCompare._id) !== msgChatId
       ) {
         if (!notification.some((n) => n._id === newMessageRecieved._id)) {
           setNotification([newMessageRecieved, ...notification]);
           setFetchAgain(!fetchAgain);
           const isGroup = newMessageRecieved.chat?.isGroupChat;
           const senderName = newMessageRecieved.sender?.name || "Someone";
-          toast({
-            title: isGroup
-              ? `New Message in ${newMessageRecieved.chat.chatName}`
-              : `New Message from ${senderName}`,
-            description: isGroup
-              ? `${senderName}: ${newMessageRecieved.content || "Sent an attachment"}`
-              : newMessageRecieved.content || "Sent an attachment",
-            status: "info",
-            duration: 4500,
-            isClosable: true,
-            position: "top-right",
-          });
+          const title = isGroup
+            ? `New Message in ${newMessageRecieved.chat.chatName}`
+            : `New Message from ${senderName}`;
+          const description = isGroup
+            ? `${senderName}: ${newMessageRecieved.content || "Sent an attachment"}`
+            : newMessageRecieved.content || "Sent an attachment";
+          const toastId = `chat-notif-${msgChatId}`;
+          if (toast.isActive(toastId)) {
+            toast.update(toastId, {
+              title,
+              description,
+              status: "info",
+              duration: 4500,
+              isClosable: true,
+              position: "top-right",
+            });
+          } else {
+            toast({
+              id: toastId,
+              title,
+              description,
+              status: "info",
+              duration: 4500,
+              isClosable: true,
+              position: "top-right",
+            });
+          }
         }
       } else {
         setMessages((prev) =>
@@ -726,6 +747,8 @@ const SingleChat = ({ fetchAgain, setFetchAgain }) => {
             ? prev
             : [...prev, newMessageRecieved]
         );
+        // Message received directly in the open chat: mark read in DB immediately
+        markChatRead(msgChatId, user?.token);
       }
     };
 
